@@ -40,6 +40,27 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
   function clean(s) { return String(s || '').replace(/^Terminal de Buses\s+/i, '').replace(/\s*\(.*\)\s*$/, '').trim(); }
   if (!id) { app.textContent = 'Enlace incompleto.'; return; }
+  var params = new URLSearchParams(location.search);
+  // Cuenta la visita (sin cookies ni identificadores; una vez por pestaña)
+  function count(openApp) {
+    try {
+      fetch(SUPABASE_URL + '/rest/v1/rpc/register_link_open', {
+        method: 'POST', keepalive: true,
+        headers: { apikey: ANON, Authorization: 'Bearer ' + ANON, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_product_id: id, p_open_app: !!openApp })
+      }).catch(function () {});
+    } catch (e) { /* nada */ }
+  }
+  var seenKey = 'chasqui.visto.' + id;
+  try { if (!sessionStorage.getItem(seenKey) && !params.get('noapp')) { sessionStorage.setItem(seenKey, '1'); count(false); } } catch (e) { count(false); }
+  // En Android se abre la app; si no está instalada, vuelve a esta página con un aviso
+  function appLink(pid) {
+    if (/android/i.test(navigator.userAgent)) {
+      var back = location.origin + location.pathname + '?id=' + encodeURIComponent(pid) + '&noapp=1';
+      return 'intent://p/' + encodeURIComponent(pid) + '#Intent;scheme=chaskiterminal;package=com.chasquitours.android;S.browser_fallback_url=' + encodeURIComponent(back) + ';end';
+    }
+    return 'chaskiterminal://p/' + encodeURIComponent(pid);
+  }
   var q = SUPABASE_URL + '/rest/v1/products?select=id,titulo,descripcion_corta,foto_portada,precio_base_usd,categoria_principal,status,detalles_tecnicos&id=eq.' + encodeURIComponent(id);
   fetch(q, { headers: { apikey: ANON, Authorization: 'Bearer ' + ANON } })
     .then(function (r) { return r.json(); })
@@ -60,8 +81,11 @@
         (when ? '<div class="meta">Salida: ' + esc(when) + '</div>' : '') +
         (price ? '<div class="price">' + esc(price) + '</div>' : '') +
         (p.descripcion_corta ? '<p class="desc">' + esc(p.descripcion_corta) + '</p>' : '') +
-        '<a class="btn primary" href="chaskiterminal://p/' + encodeURIComponent(p.id) + '">Abrir en la app ChasquiTours</a>' +
+        '<a class="btn primary" id="open" href="' + esc(appLink(p.id)) + '">Abrir en la app ChasquiTours</a>' +
+        (params.get('noapp') ? '<p class="desc"><b>Todavía no tienes la app.</b> Muy pronto estará en Google Play.</p>' : '') +
         '</div></div>';
+      var btn = document.getElementById('open');
+      if (btn) btn.addEventListener('click', function () { count(true); });
     })
     .catch(function () { app.textContent = 'No se pudo cargar. Revisa tu conexión.'; });
 })();
